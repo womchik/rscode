@@ -39,6 +39,7 @@ const UNDO_SOURCE: u64 = 1;
 const MAX_UNDO_FILE_SIZE: f64 = 5_000_000.;
 
 pub struct ExplorerState {
+    pub font_size: f32,
     /// The tree's own keyboard focus; `filesExplorerFocus` also holds while the inline editor has it.
     pub focus: FocusHandle,
     pub input: InputView,
@@ -83,8 +84,13 @@ pub struct RootDrop {
 }
 
 impl ExplorerState {
+    /// Keep explorerViewer.ts ExplorerDelegate.ITEM_HEIGHT as the minimum for icons and twisties.
+    pub(super) fn row_height(&self) -> f32 {
+        (self.font_size + 9.).ceil().max(22.)
+    }
+
     pub fn new(cx: &mut gpui::App) -> Self {
-        ExplorerState { focus: cx.focus_handle().tab_stop(true), input: InputView::default(), input_focus: cx.focus_handle(), edit: None, drop_target: None, root_drop: None, expand_timer: None, scroll: ScrollHandle::new(), reveal_after_layout: false, find: ExplorerFind::new(cx), type_navigation: Default::default(), available_editor_ids: Default::default(), #[cfg(test)] editor_ids_lookups: Default::default() }
+        ExplorerState { font_size: 13., focus: cx.focus_handle().tab_stop(true), input: InputView::default(), input_focus: cx.focus_handle(), edit: None, drop_target: None, root_drop: None, expand_timer: None, scroll: ScrollHandle::new(), reveal_after_layout: false, find: ExplorerFind::new(cx), type_navigation: Default::default(), available_editor_ids: Default::default(), #[cfg(test)] editor_ids_lookups: Default::default() }
     }
 }
 
@@ -491,6 +497,23 @@ impl Workbench {
         }
     }
 
+    pub(super) fn update_explorer_font_size(&mut self) {
+        let old_height = self.explorer.row_height();
+        self.explorer.font_size = self.setting("explorer.fontSize").as_f64().unwrap_or(13.).clamp(8., 32.) as f32;
+        let height = self.explorer.row_height();
+        let scroll = &self.explorer.scroll;
+        let offset = scroll.offset();
+        if height != old_height && offset.y < px(0.) {
+            // Keep the first visible row. Clamp before virtualization uses the previous layout's offset.
+            let padding = if self.explorer.find.is_open() { 30. } else { 0. };
+            let viewport = f32::from(scroll.bounds().size.height) - padding;
+            let rows = (f32::from(scroll.max_offset().y) + viewport) / old_height;
+            let max_top = (rows * height - viewport).max(0.);
+            let top = -f32::from(offset.y) / old_height * height;
+            scroll.set_offset(gpui::point(offset.x, px(-top.min(max_top))));
+        }
+    }
+
     pub(super) fn setting(&self, key: &str) -> Value {
         self.settings.lock().unwrap().get_value(Some(key), &Overrides::default()).unwrap_or(Value::Null)
     }
@@ -533,7 +556,7 @@ impl Workbench {
         let Some(tree) = self.folder.as_ref() else { return };
         let rows = tree.rows();
         let Some(index) = rows.iter().position(|row| tree.focused.as_ref() == Some(&row.path)) else { return };
-        let list = crate::list_tree::ListScroll { count: rows.len(), row_height: 22., viewport: f32::from(self.explorer.scroll.bounds().size.height), scroll_top: -f32::from(self.explorer.scroll.offset().y) };
+        let list = crate::list_tree::ListScroll { count: rows.len(), row_height: self.explorer.row_height(), viewport: f32::from(self.explorer.scroll.bounds().size.height), scroll_top: -f32::from(self.explorer.scroll.offset().y) };
         if center {
             // explorerView.ts reveals in a tree `layoutBody` gave its height.
             if list.viewport == 0. {
@@ -670,6 +693,7 @@ impl Workbench {
     /// (the message's border while it has one),
     /// and below it the validation message (inputBox.css `.monaco-inputbox-message`).
     pub(super) fn explorer_input_box(&self, label_line: f32, focused: bool, cx: &mut Context<Self>) -> Div {
+        let row_height = self.explorer.row_height();
         let message = self.explorer_edit_message();
         let border = match message.as_ref().map(|(_, severity)| *severity) {
             Some(Severity::Error) => "inputValidation.errorBorder",
@@ -687,7 +711,7 @@ impl Workbench {
             deferred(
                 div()
                     .absolute()
-                    .top(px(21.))
+                    .top(px(row_height - 1.))
                     .left_0()
                     .right_0()
                     .p(px(4.8))
@@ -708,7 +732,7 @@ impl Workbench {
             .child(
                 div()
                     .w_full()
-                    .h(px(20.))
+                    .h(px(row_height - 2.))
                     .border_1()
                     .rounded(px(4.))
                     .border_color(self.color(border))

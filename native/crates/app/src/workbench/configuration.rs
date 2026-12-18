@@ -222,6 +222,9 @@ impl Workbench {
     /// `onDidChangeConfiguration` listeners of the workbench for a change already in the settings model.
     pub(super) fn configuration_changed(&mut self, change: &Change, before: Vec<CreationOptions>, cx: &mut Context<Self>) {
         self.host.send_configuration_change(&self.settings.lock().unwrap(), change);
+        if affects(change, "explorer.fontSize") {
+            self.update_explorer_font_size();
+        }
         // `files.exclude`, `explorer.sortOrder`, `explorer.compactFolders`, `explorer.fileNesting.*`: the rows change.
         if let Some(tree) = &self.folder {
             tree.invalidate_rows();

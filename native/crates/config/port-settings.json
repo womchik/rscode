@@ -1,4 +1,14 @@
 {
+  "explorer.fontSize": {
+    "type": "number",
+    "description": "Controls the font size in pixels of file and folder names in the Explorer.",
+    "default": 13,
+    "minimum": 8,
+    "maximum": 32,
+    "section": { "id": "explorer", "title": "File Explorer", "order": 10 },
+    "scope": 4,
+    "restricted": false
+  },
   "extensions.gallery.serviceUrl": {
     "type": "string",
     "description": "Configure the Marketplace service URL to connect to",

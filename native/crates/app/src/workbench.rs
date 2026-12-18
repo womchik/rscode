@@ -1139,6 +1139,7 @@ impl Workbench {
         workbench.register_editor_status_commands();
         workbench.register_status_bar_focus_commands();
         workbench.register_title_bar_actions();
+        workbench.update_explorer_font_size();
         workbench.register_explorer_actions();
         workbench.register_explorer_keyboard_commands();
         workbench.register_explorer_find_commands();
@@ -2055,7 +2056,8 @@ impl Workbench {
         };
         let foreground = self.foreground_or("sideBar.foreground");
         // explorerviewlet.css: in high contrast an explorer item has a 20px line from the row top, 1px above center.
-        let label_line = if self.theme.kind.is_high_contrast() { 20. } else { 22. };
+        let row_height = self.explorer.row_height();
+        let label_line = if self.theme.kind.is_high_contrast() { row_height - 2. } else { row_height };
         let edit_focused = self.explorer.input_focus.is_focused(window);
         let tree_focused = self.explorer.focus.is_focused(window);
         // listWidget.ts: the focused tree draws the active selection colors and outlines its focused row.
@@ -2187,7 +2189,7 @@ impl Workbench {
                 .cursor_pointer()
                 .relative()
                 .when(!row.is_new && !is_edited, |row| row.child(hover))
-                .h(px(22.))
+                .h(px(row_height))
                 .mx(px(self.pane_row_inset()))
                 .flex()
                 .items_center()
@@ -2195,7 +2197,7 @@ impl Workbench {
                 // list.css `.monaco-list-row:hover:not(.selected):not(.focused)`.
                 .when(!is_focused && !is_selected && !sticky, |row| row.hover(|row| row.bg(self.color("list.hoverBackground"))))
                 .map(|row| match (file_icon, twistie.is_some() || has_folder_icons) {
-                    (Some(icon), false) => row.pl(px(8. + indent)).child(icon.self_start()).child(div().self_start().flex_1().ml(px(6.)).line_height(px(label_line)).child(name)),
+                    (Some(icon), false) => row.pl(px(8. + indent)).child(icon.self_start()).child(div().self_start().flex_1().ml(px(6.)).text_size(px(self.explorer.font_size)).line_height(px(label_line)).child(name)),
                     // monaco-tl-twistie: 3px row inset, 8px base indent plus 8px per level, a 16px icon, 6px before the label.
                     (icon, _) => {
                         let label_margin = if icon.is_some() { 6. } else { 3. };
@@ -2206,7 +2208,7 @@ impl Workbench {
                             None => div().size(px(16.)).flex_none().into_any_element(),
                         })
                         .children(icon.map(|icon| icon.self_start().ml(px(3.))))
-                            .child(div().self_start().flex_1().ml(px(label_margin)).line_height(px(label_line)).child(name))
+                            .child(div().self_start().flex_1().ml(px(label_margin)).text_size(px(self.explorer.font_size)).line_height(px(label_line)).child(name))
                     }
                 })
                 .children(badge)
@@ -2290,9 +2292,9 @@ impl Workbench {
                 })
         };
         // listView.ts renders only the rows in the viewport, which the window's height bounds; padding stands for the rest.
-        let first = ((-scroll_offset / 22.) as usize).min(tree_rows.len());
-        let last = (first + (f32::from(window.viewport_size().height) / 22.) as usize + 2).min(tree_rows.len());
-        let (above, below, height) = (px(first as f32 * 22.), px((tree_rows.len() - last) as f32 * 22.), px(tree_rows.len() as f32 * 22.));
+        let first = ((-scroll_offset / row_height) as usize).min(tree_rows.len());
+        let last = (first + (f32::from(window.viewport_size().height) / row_height) as usize + 2).min(tree_rows.len());
+        let (above, below, height) = (px(first as f32 * row_height), px((tree_rows.len() - last) as f32 * row_height), px(tree_rows.len() as f32 * row_height));
         let rows: Vec<_> = (first..last).map(|index| render_row((index, tree_rows[index].clone()), false)).collect();
         let sticky_elements = sticky_rows.into_iter().map(|row| render_row(row, true).into_any_element()).collect();
         let sticky_container = self.tree_sticky_container(list_scroll::ListId::Explorer, &sticky, sticky_elements, cx);
@@ -2318,11 +2320,11 @@ impl Workbench {
                     // abstractTree.ts `AbstractFindController.open`: `paddingTop: 30` while the find widget shows.
                     .when(self.explorer.find.is_open(), |tree| tree.pt(px(30.)))
                     // `horizontalScrolling`: unwrapped rows as wide as the widest rendered one, at least the view.
-                    // listView.ts: rows are absolutely placed 22px boxes, so the tree's layout never measures them; with
+                    // listView.ts: rows are absolutely placed boxes, so the tree's layout never measures them; with
                     // `horizontalScrolling` they stay in flow, the list as wide as the widest rendered row.
                     .child(match horizontal {
                         true => div().flex_none().flex().flex_col().pt(above).pb(below).self_start().min_w_full().whitespace_nowrap().children(rows),
-                        false => div().flex_none().relative().h(height).children(rows.into_iter().zip(first..).map(|(row, index)| div().absolute().top(px(index as f32 * 22.)).left_0().right_0().h(px(22.)).flex().flex_col().child(row))),
+                        false => div().flex_none().relative().h(height).children(rows.into_iter().zip(first..).map(|(row, index)| div().absolute().top(px(index as f32 * row_height)).left_0().right_0().h(px(row_height)).flex().flex_col().child(row))),
                     })
                     .child(self.explorer_empty_area(cx)),
                 ).child(self.list_scroll_layer(list_scroll::ListId::Explorer, cx)).children(sticky_container).children(self.high_contrast_list_outline(tree_focused, tree.focused.is_some())).children(self.explorer_find_widget(window, cx)).into_any_element() }
