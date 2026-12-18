@@ -978,6 +978,40 @@ fn keys_move_the_focus_expand_collapse_select_and_open(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn explorer_font_size_changes_page_geometry(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = explorer("explorer-font-size", cx);
+    for index in 0..100 {
+        std::fs::write(dir.join(format!("f{index:03}.txt")), "").unwrap();
+    }
+    let settings = config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("sub"), None);
+    workbench.update(cx, |workbench, _| *workbench.settings.lock().unwrap() = settings);
+    let set_size = |size, cx: &mut VisualTestContext| {
+        workbench.update(cx, |workbench, cx| {
+            let before = workbench.model_creation_options();
+            let change = workbench.settings.lock().unwrap().update_value_derived("explorer.fontSize", Some(&json!(size))).unwrap();
+            workbench.configuration_changed(&change, before, cx);
+        });
+        cx.run_until_parked();
+    };
+    let metrics = |cx: &mut VisualTestContext| workbench.read_with(cx, |workbench, _| (workbench.explorer.font_size, workbench.explorer.row_height()));
+    assert_eq!(workbench.read_with(cx, |workbench, _| workbench.setting("explorer.fontSize")), json!(13));
+    assert_eq!(metrics(cx), (13., 22.));
+    set_size(24, cx);
+    assert_eq!(metrics(cx), (24., 33.));
+    let page = workbench.read_with(cx, |workbench, _| (f32::from(workbench.explorer.scroll.bounds().size.height) / 33.).floor() as usize);
+    cx.simulate_keystrokes("pagedown");
+    assert_eq!(focused(&workbench, cx), workbench.read_with(cx, |workbench, _| Some(workbench.folder.as_ref().unwrap().rows()[page - 1].path.clone())));
+    set_size(8, cx);
+    assert_eq!(metrics(cx), (8., 22.));
+    set_size(32, cx);
+    workbench.read_with(cx, |workbench, _| workbench.explorer.scroll.set_offset(point(px(0.), px(-60. * 41.))));
+    set_size(13, cx);
+    assert_eq!(metrics(cx), (13., 22.));
+    assert_eq!(workbench.read_with(cx, |workbench, _| workbench.explorer.scroll.offset().y), px(-60. * 22.));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[gpui::test]
 fn page_keys_move_the_focus_by_the_rows_in_view(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = explorer("explorer-page-keys", cx);
     for index in 0..150 {

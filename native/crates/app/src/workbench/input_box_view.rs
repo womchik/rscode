@@ -843,7 +843,7 @@ impl Workbench {
                     move |bounds, _, window, cx| {
                         let font: Font = window.text_style().font();
                         let font_size = window.text_style().font_size.to_pixels(window.rem_size());
-                        let line_height = px(18.);
+                        let line_height = if id == InputId::Explorer { bounds.size.height } else { px(18.) };
                         let origin_y = bounds.origin.y + (bounds.size.height - line_height) / 2.;
                         if let Some(placeholder) = placeholder {
                             let shape = |text: String, window: &mut Window| {

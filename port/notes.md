@@ -285,6 +285,8 @@ Scope as in its Work row of port/ledger.md. Done in this milestone: the command 
 
 ## Milestone 12: files, explorer, search, workspace
 
+**Explorer font size.** RSCode adds `explorer.fontSize` in `native/crates/config/port-settings.json` so users can enlarge file and folder names without changing the editor or other views. Set `"explorer.fontSize": 18` in Settings JSON, for example. The range is 8 to 32 pixels. The default keeps the 13 px font and the 22 px row height from `upstream/src/vs/workbench/contrib/files/browser/views/explorerViewer.ts` (`ExplorerDelegate.getHeight` sets the row height). Larger fonts need taller rows so that names fit and keyboard navigation matches the visible rows.
+
 Scope shipped so far: `workspace.fs` and file events, Seti file icons and numeric name sorting in the Explorer, `workspace.findFiles`, `findFiles2` and `findTextInFiles` through ripgrep, multi-root `.code-workspace` windows. Done when of milestone 12 is met; scope items are left, see the Seti pixel-check item.
 
 - `native/crates/files` is the file service: a `FileSystem` trait, the `Disk` provider (capabilities as `diskFileSystemProviderClient`, no PathCaseSensitive on macOS), delete to Trash through the `trash` crate (NSFileManager, as Electron `shell.trashItem`), and upstream's error names with `_handleError` renames. Other schemes go to the extension providers registered with `$registerFileSystemProvider`.

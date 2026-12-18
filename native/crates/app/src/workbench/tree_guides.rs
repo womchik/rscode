@@ -10,7 +10,6 @@ use super::Workbench;
 use super::list_scroll::ListId;
 use crate::list_tree::{StickyRow, active_guide_parents, indent_guides, position_below_widget, sticky_rows};
 
-const ROW_HEIGHT: f32 = 22.;
 /// tree.css `.monaco-enable-motion .monaco-tl-indent > .indent-guide { transition: opacity 0.1s linear }`.
 const GUIDE_FADE: Duration = Duration::from_millis(100);
 /// tree.css `.monaco-tl-indent { left: 16px }`, from the row's `.monaco-tl-row`.
@@ -103,6 +102,13 @@ impl Workbench {
         }
     }
 
+    fn tree_row_height(&self, list: ListId) -> f32 {
+        match list {
+            ListId::Explorer => self.explorer.row_height(),
+            _ => 22.,
+        }
+    }
+
     /// The rows sticky scroll shows over a tree with these row depths, none with it off.
     pub(super) fn tree_sticky_rows(&self, list: ListId, depths: &[usize]) -> Vec<StickyRow> {
         if self.setting("workbench.tree.enableStickyScroll") == json!(false) {
@@ -110,7 +116,7 @@ impl Workbench {
         }
         let scroller = self.list_scroller(list);
         let height = f32::from(scroller.bounds().size.height);
-        sticky_rows(depths, ROW_HEIGHT, scroller.position().y, height, self.sticky_scroll_max_items())
+        sticky_rows(depths, self.tree_row_height(list), scroller.position().y, height, self.sticky_scroll_max_items())
     }
 
     /// abstractTree.ts: the top of the view the sticky rows cover for `getRelativeTop` (the row's own sticky position,
@@ -122,8 +128,8 @@ impl Workbench {
         }
         let depths = self.tree_depths(list);
         let sticky = self.tree_sticky_rows(list, &depths);
-        let covered = sticky.iter().find(|row| row.index == index).map(|row| row.position).or_else(|| sticky.last().map(|row| row.position + ROW_HEIGHT)).unwrap_or(0.);
-        (covered, position_below_widget(&depths, index, ROW_HEIGHT, self.sticky_scroll_max_items()))
+        let covered = sticky.iter().find(|row| row.index == index).map(|row| row.position).or_else(|| sticky.last().map(|row| row.position + self.tree_row_height(list))).unwrap_or(0.);
+        (covered, position_below_widget(&depths, index, self.tree_row_height(list), self.sticky_scroll_max_items()))
     }
 
     fn sticky_scroll_max_items(&self) -> usize {
@@ -137,7 +143,7 @@ impl Workbench {
         let last = sticky.last()?;
         let background = self.color("sideBar.background");
         let hover = self.color("list.hoverBackground");
-        let mut container = div().absolute().top_0().left_0().right_0().h(px(last.position + ROW_HEIGHT)).bg(background);
+        let mut container = div().absolute().top_0().left_0().right_0().h(px(last.position + self.tree_row_height(list))).bg(background);
         for (sticky_row, row) in sticky.iter().zip(rows) {
             let index = sticky_row.index;
             container = container.child(
@@ -147,7 +153,7 @@ impl Workbench {
                     .left_0()
                     .right_0()
                     .top(px(sticky_row.position))
-                    .h(px(ROW_HEIGHT))
+                    .h(px(self.tree_row_height(list)))
                     .overflow_hidden()
                     .bg(background)
                     .hover(move |row| row.bg(hover))
@@ -181,7 +187,7 @@ impl Workbench {
 
     fn sticky_row_pressed(&mut self, list: ListId, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let depths = self.tree_depths(list);
-        let top = index as f32 * ROW_HEIGHT - position_below_widget(&depths, index, ROW_HEIGHT, self.sticky_scroll_max_items());
+        let top = index as f32 * self.tree_row_height(list) - position_below_widget(&depths, index, self.tree_row_height(list), self.sticky_scroll_max_items());
         let left = self.list_scroller(list).position().x;
         self.set_list_scroll(list, point(left, top), cx);
         match list {
