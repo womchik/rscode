@@ -39,22 +39,18 @@ impl Workbench {
                 Outcome::done()
             });
         }
-        // editorActions.ts AbstractQuickAccessEditorAction and quickAccess.ts: quick navigation starts
-        // on the second item unless the action explicitly requests the last one.
-        for (id, prefix, activation) in [
-            ("workbench.action.quickOpenPreviousRecentlyUsedEditorInGroup", ACTIVE_GROUP_PREFIX, ItemActivation::Second),
-            ("workbench.action.quickOpenLeastRecentlyUsedEditorInGroup", ACTIVE_GROUP_PREFIX, ItemActivation::Last),
+        // editorActions.ts `AbstractQuickAccessEditorAction`: the picker in quick navigation (Ctrl+Tab held, Tab
+        // again to move, Ctrl released to open), on the second item (the previous editor) unless it says otherwise.
+        let quick_navigations = [
             ("workbench.action.quickOpenPreviousRecentlyUsedEditor", MRU_PREFIX, ItemActivation::Second),
             ("workbench.action.quickOpenLeastRecentlyUsedEditor", MRU_PREFIX, ItemActivation::Second),
-        ] {
+            ("workbench.action.quickOpenPreviousRecentlyUsedEditorInGroup", ACTIVE_GROUP_PREFIX, ItemActivation::Second),
+            ("workbench.action.quickOpenLeastRecentlyUsedEditorInGroup", ACTIVE_GROUP_PREFIX, ItemActivation::Last),
+        ];
+        for (id, prefix, activation) in quick_navigations {
             self.commands.register(id, move |workbench, _, window, cx| {
                 workbench.leave_panel_group();
-                let hide_input = workbench.quick_inputs.current().is_none();
-                workbench.show_quick_access_activating(prefix, false, false, activation, window, cx);
-                workbench.enable_quick_navigation(id, window);
-                if let Some(input) = workbench.quick_inputs.current_mut() {
-                    input.hide_input = hide_input;
-                }
+                workbench.show_quick_access_navigating(prefix, id, activation, window, cx);
                 Outcome::done()
             });
         }
@@ -158,14 +154,12 @@ impl Workbench {
     /// The pick's `accept`: the group opens the editor, focused unless in the background.
     pub(super) fn accept_editor_pick(&mut self, group: u32, model_id: u32, in_background: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self.editors.group_tabs(group).0.iter().position(|editor| editor.model_id == model_id) else { return };
-        self.activate_group(group);
-        self.editors.activate(index);
-        // focus_group chooses the focus target from the active editor, including webview panels.
-        if in_background {
-            self.editors_changed(cx);
-        } else {
-            self.focus_group(group, window, cx);
+        match in_background {
+            true => self.activate_group(group),
+            false => self.focus_group(group, window, cx),
         }
+        self.editors.activate(index);
+        self.editors_changed(cx);
     }
 
     /// The pick's `trigger`: Close Editor without moving the focus. Returns whether the editor went.
