@@ -34,6 +34,29 @@ fn empty_window(cx: &mut TestAppContext) -> (gpui::Entity<Workbench>, gpui::AnyW
     (workbench, vcx.update(|window, _| window.window_handle()))
 }
 
+/// desktop.contribution.ts registers the commands on macOS. windowActions.ts gates their effects.
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn native_tabs_commands_are_registered_and_inert_by_default(cx: &mut TestAppContext) {
+    let (current, handle) = empty_window(cx);
+    let vcx = &mut VisualTestContext::from_window(handle, cx);
+    current.update_in(vcx, |workbench, window, cx| {
+        for id in [
+            "workbench.action.newWindowTab",
+            "workbench.action.showPreviousWindowTab",
+            "workbench.action.showNextWindowTab",
+            "workbench.action.moveWindowTabToNewWindow",
+            "workbench.action.mergeAllWindowTabs",
+            "workbench.action.toggleWindowTabsBar",
+        ] {
+            assert!(workbench.commands.get(id).is_some(), "{id}");
+            let _ = workbench.execute_command(id, vec![], window, cx);
+        }
+    });
+    vcx.run_until_parked();
+    assert_eq!(vcx.windows().len(), 1);
+}
+
 /// rawDebugSession.ts `launchVsCode`: js-debug's `launchVSCode` opens an extension development window with the
 /// debug flags, and the adapter hears it opened.
 #[gpui::test]
@@ -222,6 +245,9 @@ fn build_request_workbench(request: crate::WindowRequest, window: &mut gpui::Win
     let mut workbench = Workbench::new(theme, app_root, request.workspace, Languages::new(&[]), crate::default_settings(), HostSync::new(std::sync::mpsc::channel().0), cx);
     if let Some(native_title_bar) = request.native_title_bar {
         workbench.native_title_bar = native_title_bar;
+    }
+    if let Some(native_tabs) = request.native_tabs {
+        workbench.native_tabs = native_tabs;
     }
     workbench.open_command_line_files(request.files, None, window, cx);
     workbench.extension_development = request.development.is_some();
@@ -451,12 +477,14 @@ fn a_reloaded_window_keeps_its_title_bar_style(cx: &mut TestAppContext) {
     let (workbench, _) = empty_window(cx);
     assert!(!workbench.read_with(cx, |workbench, _| workbench.native_title_bar), "the settings of the reloaded window say custom");
     workbench.update(cx, |workbench, _| workbench.native_title_bar = true);
+    workbench.update(cx, |workbench, _| workbench.native_tabs = true);
     drop(workbench);
     let handle = workbenches(cx)[0];
     handle.update(cx, |workbench, window, cx| drop(workbench.execute_command("workbench.action.reloadWindow", vec![], window, cx))).unwrap();
     cx.run_until_parked();
     let handle = workbenches(cx)[0];
     assert!(cx.update(|cx| handle.read(cx).unwrap().native_title_bar), "the window's native title bar is kept");
+    assert!(cx.update(|cx| handle.read(cx).unwrap().native_tabs), "the window's native tab mode is kept");
 }
 
 /// A scratch dir holding `p/sub/deep.txt`, a local folder on `p`, and a `vscode-vfs` folder at the same path.

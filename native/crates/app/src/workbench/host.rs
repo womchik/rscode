@@ -59,6 +59,8 @@ pub(crate) fn replace_workbench(handle: AnyWindowHandle, activate: bool, cx: &mu
 
 impl Workbench {
     pub(super) fn register_host_commands(&mut self) {
+        #[cfg(target_os = "macos")]
+        self.register_native_tab_commands();
         self.commands.register("workbench.action.reloadWindow", |workbench, _, window, cx| {
             let workspace = workbench.workspace().cloned();
             workbench.relaunch(ShutdownReason::Reload, workspace, FilesToOpen::default(), window, cx)
@@ -98,7 +100,36 @@ impl Workbench {
     /// windowImpl.ts `setFullScreen`: simple full screen with `window.nativeFullScreen` off on macOS, read at each toggle
     /// as upstream reads it.
     pub(super) fn uses_simple_full_screen(&self) -> bool {
-        crate::full_screen::uses_simple_full_screen(&self.setting("window.nativeFullScreen"), &self.setting("window.nativeTabs"))
+        crate::full_screen::uses_simple_full_screen(&self.setting("window.nativeFullScreen"), &Value::Bool(self.native_tabs))
+    }
+
+    /// desktop.contribution.ts and nativeHostMainService.ts use AppKit's window actions.
+    #[cfg(target_os = "macos")]
+    fn register_native_tab_commands(&mut self) {
+        use objc2_app_kit::NSWindow;
+
+        self.commands.register("workbench.action.newWindowTab", |workbench, _, window, cx| {
+            if workbench.native_tabs {
+                let request = WindowRequest { tab_parent: Some((window.window_handle(), objc2_app_kit::NSWindowOrderingMode::Above)), ..WindowRequest::default() };
+                open_window_request(None, request, cx);
+            }
+            Outcome::done()
+        });
+        for (id, action) in [
+            ("workbench.action.showPreviousWindowTab", NSWindow::selectPreviousTab as fn(&NSWindow, _)),
+            ("workbench.action.showNextWindowTab", NSWindow::selectNextTab),
+            ("workbench.action.moveWindowTabToNewWindow", NSWindow::moveTabToNewWindow),
+            ("workbench.action.mergeAllWindowTabs", NSWindow::mergeAllWindows),
+            ("workbench.action.toggleWindowTabsBar", NSWindow::toggleTabBar),
+        ] {
+            self.commands.register(id, move |workbench, _, window, cx| {
+                if workbench.native_tabs && let Some(target) = crate::dialog::app_kit_window(window) {
+                    // Finish command dispatch before AppKit changes the focused GPUI window.
+                    cx.defer(move |_| action(&target, None));
+                }
+                Outcome::done()
+            });
+        }
     }
 
     /// contextkeys.ts `IsMainWindowFullscreenContext`.
@@ -177,8 +208,11 @@ impl Workbench {
             };
             // windowImpl.ts `reload` resolves `config.workspace` after the vetoes: a workspace file saved by one counts.
             let workspace = workspace.as_ref().map(|workspace| workspace.file.clone().map_or_else(|| workspace.clone(), config::workspace::Workspace::from_file));
-            // The window keeps its size, place and frame: the new workbench takes this one's title bar style.
-            let request = WindowRequest { workspace, backup_folder, profile, files, development, host_debug, no_recent_entry, native_title_bar: Some(workbench.native_title_bar), ..WindowRequest::default() };
+            // The platform window keeps its frame and its position in the AppKit tab group.
+            let request = WindowRequest {
+                workspace, backup_folder, profile, files, development, host_debug, no_recent_entry,
+                native_title_bar: Some(workbench.native_title_bar), native_tabs: Some(workbench.native_tabs), ..WindowRequest::default()
+            };
             let activate = reason == ShutdownReason::Load;
             workbench.lifecycle.window_closed = true;
             workbench.delete_wait_markers();
