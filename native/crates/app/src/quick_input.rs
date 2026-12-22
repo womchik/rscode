@@ -73,6 +73,7 @@ pub enum ItemActivation {
     #[default]
     First,
     Second,
+    Last,
 }
 
 /// `Severity` of a validation message.
@@ -637,8 +638,8 @@ impl QuickInput {
                         self.on_focus_change();
                     }
                 }
-                ItemActivation::Second => {
-                    self.focus(Focus::Second, 0);
+                ItemActivation::Second | ItemActivation::Last => {
+                    self.focus(if self.item_activation == ItemActivation::Last { Focus::Last } else { Focus::Second }, 0);
                     self.item_activation = ItemActivation::First;
                 }
                 ItemActivation::First if !self.can_select_many => self.try_select_first(),

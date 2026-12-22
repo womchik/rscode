@@ -214,13 +214,16 @@ impl Workbench {
         });
         self.commands.register("workbench.action.quickOpenView", |workbench, _, window, cx| {
             workbench.show_quick_access(views::PREFIX, false, false, window, cx);
-            let keys = workbench.keybindings.resolver.lookup_keybindings("workbench.action.quickOpenView").into_iter().filter(|item| item.keybinding.len() == 1).map(|item| item.keybinding[0].clone()).collect();
-            let input = workbench.quick_inputs.current_mut().expect("the view picker");
-            input.quick_navigate = keys;
-            input.held_modifiers = window.modifiers();
+            workbench.enable_quick_navigation("workbench.action.quickOpenView", window);
             Outcome::done()
         });
         self.commands.register("workbench.action.clearCommandHistory", |workbench, _, window, cx| workbench.clear_command_history(window, cx));
+    }
+
+    pub(super) fn enable_quick_navigation(&mut self, command: &str, window: &Window) {
+        let Some(input) = self.quick_inputs.current_mut() else { return };
+        input.quick_navigate = self.keybindings.resolver.lookup_keybindings(command).into_iter().filter(|item| item.keybinding.len() == 1).map(|item| item.keybinding[0].clone()).collect();
+        input.held_modifiers = window.modifiers();
     }
 
     /// `CommandsHistory.load` from the profile storage.
@@ -609,6 +612,10 @@ pub fn is_files_picker(value: &str) -> bool {
 
 pub fn is_views_picker(value: &str) -> bool {
     Provider::for_value(value) == Provider::Views
+}
+
+pub fn is_editors_picker(value: &str) -> bool {
+    matches!(Provider::for_value(value), Provider::Editors(_))
 }
 
 /// `adjustValueSelection`: the caret at the end when the value is kept, else everything after the prefix selected.
