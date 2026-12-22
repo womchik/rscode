@@ -101,6 +101,68 @@ fn command_palette_runs_an_extension_command_and_remembers_it(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn ctrl_tab_cycles_group_editors_and_accepts_on_control_release(cx: &mut TestAppContext) {
+    let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
+    let themes = scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();
+    let theme = load_theme(&[themes], "Dark Modern").unwrap();
+    let dir = std::env::temp_dir().join(format!("code-gpui-ctrl-tab-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (workbench, cx) = cx.add_window_view(|window, cx| {
+        let mut workbench = Workbench::new(theme, app_root.clone(), None, Languages::new(&[]), crate::default_settings(), HostSync::new(std::sync::mpsc::channel().0), cx);
+        workbench.load_keybindings(crate::keybindings::default_keybindings(&[]), dir.join("keybindings.json"));
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            let file = dir.join(name);
+            std::fs::write(&file, "").unwrap();
+            workbench.open_file(file, true, window, cx);
+        }
+        workbench
+    });
+    cx.run_until_parked();
+    let focused = |cx: &mut gpui::VisualTestContext| workbench.read_with(cx, |workbench, _| workbench.quick_inputs.current().and_then(|input| input.focused));
+    let active = |cx: &mut gpui::VisualTestContext| workbench.read_with(cx, |workbench, _| workbench.editors.active().unwrap().document().path.clone());
+    cx.simulate_modifiers_change(gpui::Modifiers::control());
+    cx.simulate_keystrokes("ctrl-tab");
+    assert_eq!(workbench.read_with(cx, labels), ["c.txt", "b.txt", "a.txt"]);
+    assert!(workbench.read_with(cx, |workbench, _| workbench.quick_inputs.current().unwrap().hide_input));
+    assert_eq!(focused(cx), Some(1));
+    cx.simulate_keystrokes("ctrl-tab");
+    assert_eq!(focused(cx), Some(2));
+    cx.simulate_keystrokes("ctrl-shift-tab");
+    assert_eq!(focused(cx), Some(1));
+    assert_eq!(active(cx), dir.join("c.txt"));
+    workbench.read_with(cx, |workbench, _| {
+        let input = workbench.quick_inputs.current().unwrap();
+        assert_eq!(input.active_handles(), [1]);
+        assert!(input.held_modifiers.control);
+        assert!(input.quick_navigate.iter().any(|key| key.ctrl));
+    });
+    cx.simulate_modifiers_change(gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(workbench.read_with(cx, |workbench, _| workbench.quick_inputs.current().is_none()));
+    assert_eq!(active(cx), dir.join("b.txt"));
+
+    cx.simulate_modifiers_change(gpui::Modifiers { control: true, shift: true, ..Default::default() });
+    cx.simulate_keystrokes("ctrl-shift-tab");
+    cx.simulate_modifiers_change(gpui::Modifiers::control());
+    assert_eq!(focused(cx), Some(2));
+    cx.simulate_modifiers_change(gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(active(cx), dir.join("a.txt"));
+
+    workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command("workbench.action.showAllEditors", Vec::new(), window, cx)));
+    assert_eq!(focused(cx), Some(0));
+    cx.simulate_modifiers_change(gpui::Modifiers::control());
+    cx.simulate_keystrokes("ctrl-tab");
+    assert_eq!(focused(cx), Some(1));
+    assert!(!workbench.read_with(cx, |workbench, _| workbench.quick_inputs.current().unwrap().hide_input));
+    cx.simulate_modifiers_change(gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(workbench.read_with(cx, |workbench, _| workbench.quick_inputs.current().is_none()));
+    assert_eq!(active(cx), dir.join("b.txt"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
 fn go_to_line_previews_the_line_and_restores_the_view_on_escape(cx: &mut TestAppContext) {
     let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
     let themes = scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();

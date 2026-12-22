@@ -296,6 +296,11 @@ impl Workbench {
         {
             context.insert("inViewsPicker".into(), true.into());
         }
+        if let Some(Owner::QuickAccess(_)) = self.quick_inputs.owner(input.id)
+            && super::quick_access::is_editors_picker(&input.input_box.value)
+        {
+            context.insert("inEditorsPicker".into(), true.into());
+        }
         if !self.quick_inputs.focus.is_focused(window) {
             return;
         }
@@ -322,7 +327,6 @@ impl Workbench {
             ("quickInput.pagePrevious", Focus::PreviousPage),
             ("quickInput.nextSeparator", Focus::NextSeparator),
             ("quickInput.previousSeparator", Focus::PreviousSeparator),
-            // The quick access fallback applies to quick navigation (Ctrl+Tab style pickers), which the port has none of.
             ("quickInput.nextSeparatorWithQuickAccessFallback", Focus::NextSeparator),
             ("quickInput.previousSeparatorWithQuickAccessFallback", Focus::PreviousSeparator),
             ("workbench.action.quickOpenSelectNext", Focus::Next),
@@ -338,6 +342,16 @@ impl Workbench {
             self.commands.register(id, move |workbench, _, window, cx| {
                 let page = workbench.quick_input_page_size(window);
                 workbench.with_current_quick_input(window, cx, |input| input.focus(focus, page))
+            });
+        }
+        // quickaccess.ts getQuickNavigateHandler also arms modifier release in an already visible picker.
+        for (id, focus) in [
+            ("workbench.action.quickOpenNavigateNextInEditorPicker", Focus::Next),
+            ("workbench.action.quickOpenNavigatePreviousInEditorPicker", Focus::Previous),
+        ] {
+            self.commands.register(id, move |workbench, _, window, cx| {
+                workbench.enable_quick_navigation(id, window);
+                workbench.with_current_quick_input(window, cx, |input| input.focus(focus, 0))
             });
         }
         self.commands.register("quickInput.accept", |workbench, _, window, cx| workbench.with_current_quick_input(window, cx, |input| input.accept(false)));
@@ -428,6 +442,8 @@ impl Workbench {
             // quickInput.ts `QuickPick.update`: no progress bar with a hidden input and no description; `QuickWidget.update` has none.
             .when(input.kind == Kind::InputBox || input.kind == Kind::QuickPick && (!input.hide_input || input.description.as_ref().is_some_and(|description| !description.is_empty())), |widget| widget.child(self.quick_input_progress(&input)))
             .when(input.kind == Kind::QuickPick, |widget| widget.child(self.quick_input_list(&input, interactive, window, cx)))
+            // With the text box hidden, keep the focus handle in the dispatch tree for modifier releases.
+            .when(interactive && input.kind == Kind::QuickPick && input.hide_input, |widget| widget.track_focus(&self.quick_inputs.focus))
             // The quick widget's element takes the focus from the widget's own handle, so focus inside it keeps it shown.
             .when(input.kind == Kind::Widget, |widget| widget.track_focus(&self.quick_inputs.focus).children(self.icon_picker_quick_widget(width, window, cx)));
         // quickInput.css: the open and close animations are `.modern-ui.monaco-enable-motion` ones.
